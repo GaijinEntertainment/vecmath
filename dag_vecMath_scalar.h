@@ -74,6 +74,14 @@ NO_ASAN_INLINE vec4f v_ldu_x(const float *m) { vec4f r = {*m, 0.f, 0.f, 0.f}; re
 
 VECMATH_FINLINE vec4i v_ldui_half(const void *m) { vec4i r = {0, 0, 0, 0}; memcpy(&r, m, 8); return r; }
 VECMATH_FINLINE vec4f v_ldu_half(const void *m) { return v_cast_vec4f(v_ldui_half(m)); }
+VECMATH_FINLINE vec4f v_ldu_halves(const void *xy, const void *zw)
+{
+  vec4f r;
+  memcpy(&r, xy, 8);
+  memcpy((char *)&r + 8, zw, 8);
+  return r;
+}
+VECMATH_FINLINE vec4f v_ldu_half_xyxy(const void *m) { return v_ldu_halves(m, m); }
 VECMATH_FINLINE void v_prefetch(const void *m) { (void)m; }
 
 VECMATH_FINLINE vec3f v_ldu_p3_safe(const float *m) { vec4f r = {m[0], m[1], m[2], 0.f}; return r; }
@@ -146,6 +154,7 @@ VECMATH_FINLINE void v_sti(void *m, vec4i v) { memcpy(m, &v, 16); }
 VECMATH_FINLINE void v_stui(void *m, vec4i v) { memcpy(m, &v, 16); }
 VECMATH_FINLINE void v_stui_half(void *m, vec4i v) { memcpy(m, &v, 8); }
 VECMATH_FINLINE void v_stu_half(void *m, vec4f v) { memcpy(m, &v, 8); }
+VECMATH_FINLINE void v_stu_halves(void *xy, void *zw, vec4f v) { memcpy(xy, &v, 8); memcpy(zw, (const char *)&v + 8, 8); }
 VECMATH_FINLINE void v_stu_p3(float *p3, vec3f v) { memcpy(p3, &v, 12); }
 VECMATH_FINLINE void v_stui_p3(int *p3, vec4i v) { memcpy(p3, &v, 12); }
 

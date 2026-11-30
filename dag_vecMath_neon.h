@@ -6,8 +6,8 @@
 
 VECTORCALL VECMATH_FINLINE vec4f v_zero() { return vdupq_n_f32(0); }
 VECTORCALL VECMATH_FINLINE vec4i v_zeroi() { return vdupq_n_u32(0); }
-VECTORCALL VECMATH_FINLINE vec4f v_set_all_bits() { return v_cast_vec4f(vmvnq_u32(vdupq_n_u32(0))); }
-VECTORCALL VECMATH_FINLINE vec4i v_set_all_bitsi() { return vmvnq_u32(vdupq_n_u32(0)); }
+VECTORCALL VECMATH_FINLINE vec4f v_set_all_bits() { return v_cast_vec4f(v_set_all_bitsi()); }
+VECTORCALL VECMATH_FINLINE vec4i v_set_all_bitsi() { return vdupq_n_u32(0xFFFFFFFFu); }
 VECTORCALL VECMATH_FINLINE vec4f v_msbit() { return (vec4f)vdupq_n_u32(0x80000000); }
 VECTORCALL VECMATH_FINLINE vec4f v_ld(const float *m) { return vld1q_f32(m); }
 VECTORCALL VECMATH_FINLINE vec4f v_ldu(const float *m) { return vld1q_f32(m); }
@@ -100,6 +100,11 @@ VECTORCALL VECMATH_FINLINE void v_sti(void *m, vec4i v)  { vst1q_s32((int*)m, v)
 VECTORCALL VECMATH_FINLINE void v_stui(void *m, vec4i v) { vst1q_s32((int*)m, v); }
 VECTORCALL VECMATH_FINLINE void v_stui_half(void *m, vec4i v) { vst1_s32((int*)m, vget_low_s32(v)); }
 VECTORCALL VECMATH_FINLINE void v_stu_half(void *m, vec4f v) { vst1_f32((float*)m, vget_low_f32(v)); }
+VECTORCALL VECMATH_FINLINE void v_stu_halves(void *xy, void *zw, vec4f v)
+{
+  vst1_f32((float*)xy, vget_low_f32(v));
+  vst1_f32((float*)zw, vget_high_f32(v));
+}
 VECTORCALL VECMATH_FINLINE void v_stu_p3(float *p3, vec3f v) { v_stu_half(p3, v); p3[2] = v_extract_z(v); }
 VECTORCALL VECMATH_FINLINE void v_stui_p3(int *p3, vec4i v) { v_stui_half(p3, v); p3[2] = v_extract_zi(v); }
 
@@ -820,6 +825,14 @@ VECTORCALL VECMATH_FINLINE vec4i v_ldui_half(const void *m)
 VECTORCALL VECMATH_FINLINE vec4f v_ldu_half(const void *m)
 {
   return vreinterpretq_f32_s32(v_ldui_half(m));
+}
+VECTORCALL VECMATH_FINLINE vec4f v_ldu_halves(const void *xy, const void *zw)
+{
+  return vcombine_f32(vld1_f32((float const*)xy), vld1_f32((float const*)zw));
+}
+VECTORCALL VECMATH_FINLINE vec4f v_ldu_half_xyxy(const void *m)
+{
+  return vreinterpretq_f32_f64(vld1q_dup_f64((double const*)m));
 }
 #if defined(_MSC_VER) && !defined(__clang__)
 VECMATH_FINLINE void v_prefetch(const void *) {}

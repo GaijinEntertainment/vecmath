@@ -50,6 +50,11 @@ Double precision (`vec4d`, `vd_`) is a separate, rarely used corner; see `vec4d.
   the SSE4.1 PC build only `v_ld` folds into the consuming op (`v_ldu` stays a separate
   `movups`). VEX folds both, and a folded `v_ld` loses the `movaps` fault. NEON never checks
   alignment.
+- `v_ldu_halves`/`v_stu_halves` move `.xy` and `.zw` from or to two unaligned addresses
+  (`movq` + `movhps`, `movlps` + `movhps` on SSE); SSE4.1 clang compiles a `v_stu_half` of
+  `v_rot_2(v)` to a `pextrq` store.
+- `v_ldu_half_xyxy` loads 64 bits into `.xy` and `.zw`: one `movddup` from SSSE3, `_mm_load1_pd`
+  on SSE2. `v_perm_xyxy(v_ldu_half(m))` gives an integer `movq` and a `pshufd` with clang.
 - `v_ld_soa2/3/4`, `v_ldu_soa2/3/4` and `v_st_soa*`/`v_stu_soa*` de/interleave 4 packed
   float2/3/4 elements to SoA lanes (one `ld2/ld3/ld4` on NEON): use them to batch a classic
   Point3 array without a storage change.
@@ -168,6 +173,17 @@ usually favors SSE and loses on NEON.
   before the sub does not help: the optimizer moves shuffles across the math and restores the
   fusable form. For `b = s*a` the result is still nonzero, because the products meet
   already-rounded `b` lanes.
+- A hi/lo float split (a value and its rounding error, as in `v_acos`) breaks under the engine
+  fast math on the SIMD backends: the compiler reassociates `(a + b) - a` to `b` and contracts
+  the products. A pragma in the caller has no effect, because the arithmetic of `v_add` and its
+  siblings is in the intrinsic headers. Write each step as an operator under
+  `#pragma clang fp reassociate(off) contract(off)` on clang and in a `float_control(precise)`
+  region on MSVC, as the `vecmath_ieee` ops do. gcc obeys neither pragma, so there each op puts
+  an empty `asm` on its result (`"+x"` on SSE, `"+w"` on NEON), which gcc cannot see through.
+  A per-op `GCC optimize` is not used: it can stop the forced inline into a fast-math caller.
+  The scalar backend needs no guard: `dag_vecMath_scalar.h` keeps its ops IEEE in a region of
+  its own (`GCC optimize` on gcc). On clang, `float_control(precise)` clears the no-NaN flags
+  of a fast-math caller and so changes its compares; the `clang fp` pragma does not.
 - NaN compare behavior is not stable: fast-math can mirror or invert a predicate (`a < b` into
   `!(a >= b)`), and IEEE compares with a NaN operand are false, so the binary can treat NaN
   differently from the source, and differently between builds and platforms. Do not use compare

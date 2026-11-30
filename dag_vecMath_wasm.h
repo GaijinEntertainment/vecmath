@@ -137,6 +137,11 @@ VECTORCALL VECMATH_FINLINE void v_sti(void *m, vec4i v)  { wasm_v128_store(m, VE
 VECTORCALL VECMATH_FINLINE void v_stui(void *m, vec4i v) { wasm_v128_store(m, VECMATH_WASM_V(v)); }
 VECTORCALL VECMATH_FINLINE void v_stui_half(void *m, vec4i v) { wasm_v128_store64_lane(m, VECMATH_WASM_V(v), 0); }
 VECTORCALL VECMATH_FINLINE void v_stu_half(void *m, vec4f v) { wasm_v128_store64_lane(m, VECMATH_WASM_V(v), 0); }
+VECTORCALL VECMATH_FINLINE void v_stu_halves(void *xy, void *zw, vec4f v)
+{
+  wasm_v128_store64_lane(xy, VECMATH_WASM_V(v), 0);
+  wasm_v128_store64_lane(zw, VECMATH_WASM_V(v), 1);
+}
 VECTORCALL VECMATH_FINLINE void v_stu_p3(float *p3, vec3f v) { v_stu_half(p3, v); wasm_v128_store32_lane(p3 + 2, VECMATH_WASM_V(v), 2); }
 VECTORCALL VECMATH_FINLINE void v_stui_p3(int *p3, vec4i v) { v_stui_half(p3, v); wasm_v128_store32_lane(p3 + 2, VECMATH_WASM_V(v), 2); }
 
@@ -591,6 +596,11 @@ VECTORCALL VECMATH_FINLINE int v_test_vec_x_le_0(vec3f v) { return v_extract_x(v
 
 VECTORCALL VECMATH_FINLINE vec4i v_ldui_half(const void *m) { return VECMATH_WASM_I(wasm_v128_load64_zero(m)); }
 VECTORCALL VECMATH_FINLINE vec4f v_ldu_half(const void *m) { return VECMATH_WASM_F(wasm_v128_load64_zero(m)); }
+VECTORCALL VECMATH_FINLINE vec4f v_ldu_halves(const void *xy, const void *zw)
+{
+  return VECMATH_WASM_F(wasm_v128_load64_lane(zw, wasm_v128_load64_zero(xy), 1));
+}
+VECTORCALL VECMATH_FINLINE vec4f v_ldu_half_xyxy(const void *m) { return VECMATH_WASM_F(wasm_v128_load64_splat(m)); }
 VECMATH_FINLINE void v_prefetch(const void *m) { __builtin_prefetch(m); }
 
 VECTORCALL VECMATH_FINLINE vec4i v_cvt_lo_ush_vec4i(vec4i a) { return VECMATH_WASM_I(wasm_u32x4_extend_low_u16x8(VECMATH_WASM_V(a))); }

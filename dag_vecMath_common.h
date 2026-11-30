@@ -1015,13 +1015,13 @@ VECTORCALL VECMATH_FINLINE vec4f v_mat33_gram_bound_x(vec3f diag, vec3f off)
 }
 VECTORCALL VECMATH_INLINE vec4f v_mat44_spectral_norm43_x(mat44f_cref tm)
 {
-  // The eigenvalue terms below are fourth powers of the scale, so normalize or a large finite
-  // basis overflows them. Divide, never multiply by 1/s: that is subnormal for a huge s and FTZ
-  // flushes it to zero, zeroing every column and reporting no stretch at all.
+  // The eigenvalue terms below are fourth powers of the scale, so normalize or a large finite basis overflows them.
+  // Fast math may multiply by one 1/s, which FTZ flushes to zero for s > 2^126, so s is clamped there; columns up to 4 are safe.
   vec4f s = v_hmax3(v_max(v_abs(tm.col0), v_max(v_abs(tm.col1), v_abs(tm.col2))));
   // Frobenius caps the norm at 3s for any basis, so this over-estimates, and is exact at s = 0.
   if (v_check_xyzw_any_true(v_is_unsafe_divisor(s)))
     return v_mul_x(s, v_splats(3.f));
+  s = v_min(s, v_splats(0x1p126f));
   vec4f c0 = v_div(tm.col0, s);
   vec4f c1 = v_div(tm.col1, s);
   vec4f c2 = v_div(tm.col2, s);
@@ -1071,10 +1071,11 @@ VECTORCALL VECMATH_INLINE vec4f v_mat44_spectral_norm43_x(mat44f_cref tm)
 }
 VECTORCALL VECMATH_FINLINE vec4f v_mat44_spectral_norm43_bound_x(mat44f_cref tm)
 {
-  // Normalized for the same reason as v_mat44_spectral_norm43_x: the Gram squares the elements.
+  // Normalized and clamped for the same reasons as v_mat44_spectral_norm43_x: the Gram squares the elements.
   vec4f s = v_hmax3(v_max(v_abs(tm.col0), v_max(v_abs(tm.col1), v_abs(tm.col2))));
   if (v_check_xyzw_any_true(v_is_unsafe_divisor(s)))
     return v_mul_x(s, v_splats(3.f));
+  s = v_min(s, v_splats(0x1p126f));
   vec4f c0 = v_div(tm.col0, s);
   vec4f c1 = v_div(tm.col1, s);
   vec4f c2 = v_div(tm.col2, s);
@@ -2665,22 +2666,6 @@ VECTORCALL VECMATH_INLINE int v_screen_size_b(vec3f box2_xyXY, vec3f threshold, 
   return v_is_screen_finish(minXY, maxXY, threshold, screen_box);
 }
 
-
-// estimated dist
-//.x - closest dist (tmin), .y farthest dist (tmax)
-// both can be negative
-// ray intersects box if tmax >= max(ray.tmin, tmin) && tmin < ray.tmax
-VECTORCALL VECMATH_INLINE  vec4f v_ray_box_intersect_dist_est(vec3f bmin, vec3f bmax, vec3f ray_origin, vec3f ray_dir, vec3f is_empty_box)
-{
-  vec3f invRay = v_rcp_est(ray_dir);//we can't use 1/x or v_rcp, as we have to ensure that invRay has infs if rayDir is 0 in some direction
-  vec3f firstPlaneIntersect  = v_mul(v_sub(bmin, ray_origin), invRay);
-  vec3f secondPlaneIntersect = v_mul(v_sub(bmax, ray_origin), invRay);
-  vec3f furthestPlane = v_max(firstPlaneIntersect, secondPlaneIntersect);
-  vec3f closestPlane = v_min(firstPlaneIntersect, secondPlaneIntersect);
-  vec3f furthestDistance = v_hmin3(furthestPlane);
-  vec3f closestDistance = v_hmax3(v_sel(closestPlane, V_C_INF, is_empty_box)); // closest dist invalidation will be enough to fail intersection
-  return v_perm_xaxa(closestDistance, furthestDistance);
-}
 
 //.x - closest dist (tmin), .y farthest dist (tmax)
 // both can be negative

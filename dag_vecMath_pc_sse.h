@@ -217,6 +217,10 @@ VECTORCALL VECMATH_FINLINE vec4i v_lduush(const unsigned short *m)
 
 VECTORCALL VECMATH_FINLINE vec4i v_ldui_half(const void *m) { return _mm_loadl_epi64((__m128i const*)m); }
 VECTORCALL VECMATH_FINLINE vec4f v_ldu_half(const void *m) { return v_cast_vec4f(v_ldui_half(m)); }
+VECTORCALL VECMATH_FINLINE vec4f v_ldu_halves(const void *xy, const void *zw)
+{
+  return _mm_loadh_pi(v_ldu_half(xy), (__m64 const*)zw);
+}
 VECMATH_FINLINE void v_prefetch(const void *m) { _mm_prefetch((const char *)m, _MM_HINT_T0); }
 
 VECTORCALL VECMATH_FINLINE vec4i v_cvt_lo_ush_vec4i(vec4i a) { return _mm_unpacklo_epi16(a, _mm_setzero_si128()); }
@@ -263,9 +267,11 @@ VECTORCALL VECMATH_FINLINE vec4f v_make_vec3f(vec4f x, vec4f y, vec4f z)
 #if _TARGET_SIMD_SSE >=3
 VECTORCALL VECMATH_FINLINE vec4f v_perm_xxzz(vec4f b){ return _mm_moveldup_ps(b); }
 VECTORCALL VECMATH_FINLINE vec4f v_perm_xyxy(vec4f b){ return _mm_castpd_ps(_mm_movedup_pd(_mm_castps_pd(b))); }
+VECTORCALL VECMATH_FINLINE vec4f v_ldu_half_xyxy(const void *m) { return _mm_castpd_ps(_mm_loaddup_pd((double const*)m)); }
 #else
 VECTORCALL VECMATH_FINLINE vec4f v_perm_xxzz(vec4f b){ return V_SHUFFLE_FWD(b, 0,0, 2,2); }
 VECTORCALL VECMATH_FINLINE vec4f v_perm_xyxy(vec4f b){ return V_SHUFFLE_FWD(b, 0,1, 0,1); }
+VECTORCALL VECMATH_FINLINE vec4f v_ldu_half_xyxy(const void *m) { return _mm_castpd_ps(_mm_load1_pd((double const*)m)); }
 #endif
 VECTORCALL VECMATH_FINLINE vec4f v_perm_wwyy(vec4f b){ return V_SHUFFLE_FWD(b, 3,3, 1,1); }
 VECTORCALL VECMATH_FINLINE vec4f v_perm_yyww(vec4f b){ return V_SHUFFLE_FWD(b, 1,1, 3,3); }
@@ -296,6 +302,11 @@ VECTORCALL VECMATH_FINLINE void v_sti(void *m, vec4i v) { _mm_store_si128((__m12
 VECTORCALL VECMATH_FINLINE void v_stui(void *m, vec4i v) { _mm_storeu_si128((__m128i*)m, v); }
 VECTORCALL VECMATH_FINLINE void v_stui_half(void *m, vec4i v) { _mm_storel_epi64((__m128i*)m, v); }
 VECTORCALL VECMATH_FINLINE void v_stu_half(void *m, vec4f v) { _mm_storel_epi64((__m128i*)m, _mm_castps_si128(v)); }
+VECTORCALL VECMATH_FINLINE void v_stu_halves(void *xy, void *zw, vec4f v)
+{
+  _mm_storel_pi((__m64*)xy, v);
+  _mm_storeh_pi((__m64*)zw, v);
+}
 VECTORCALL VECMATH_FINLINE void v_stu_p3(float *p3, vec3f v) { _mm_storel_pi((__m64*)p3, v); p3[2] = v_extract_z(v); } //-V1032
 VECTORCALL VECMATH_FINLINE void v_stui_p3(int *p3, vec4i v) { _mm_storel_epi64((__m128i*)p3, v); p3[2] = v_extract_zi(v); } //-V1032
 

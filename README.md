@@ -176,6 +176,8 @@ void updateTurret(Turret &t, vec3f target, float turnFrac)
 | `dag_vecMath_neon.h` | NEON (AArch64) implementation |
 | `dag_vecMath_common.h` | Portable implementations built on the core intrinsics |
 | `dag_vecMath_trig.h` | Polynomial sin / cos / tan / atan / asin / acos approximations |
+| `dag_vecMath_acos.h` | asin / acos internals that `dag_vecMath_trig.h` includes |
+| `dag_vecMath_ieee.h` | `vecmath_ieee` add / sub / mul / div / madd / nmsub that fast math does not reassociate |
 
 ## License
 

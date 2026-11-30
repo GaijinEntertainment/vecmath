@@ -40,6 +40,10 @@ VECTORCALL VECMATH_FINLINE vec4i v_lduush(const unsigned short *m);
 //! load 64 bit from unaligned memory into .xy (.zw=0)
 VECTORCALL VECMATH_FINLINE vec4i v_ldui_half(const void *m);
 VECTORCALL VECMATH_FINLINE vec4f v_ldu_half(const void *m);
+//! load 64 bit from unaligned xy into .xy and 64 bit from unaligned zw into .zw
+VECTORCALL VECMATH_FINLINE vec4f v_ldu_halves(const void *xy, const void *zw);
+//! load 64 bit from unaligned memory into .xy and .zw
+VECTORCALL VECMATH_FINLINE vec4f v_ldu_half_xyxy(const void *m);
 
 //! load 8 floats (4 packed float2) from 16-byte aligned memory into SoA x/y;
 //! a single ld2 on NEON (e.g. an array of xy points or complex numbers)
@@ -121,6 +125,8 @@ VECTORCALL VECMATH_FINLINE void v_st(void *m, vec4f v);
 VECTORCALL VECMATH_FINLINE void v_stu(void *m, vec4f v);
 //! store low 64 bits of vector (.xy) to unaligned memory
 VECTORCALL VECMATH_FINLINE void v_stu_half(void *m, vec4f v);
+//! store .xy to unaligned xy and .zw to unaligned zw
+VECTORCALL VECMATH_FINLINE void v_stu_halves(void *xy, void *zw, vec4f v);
 
 //! interleaving stores, the inverse of v_ld_soa2/3/4: write SoA lanes back as packed
 //! float2/float3/float4 elements (single st2/st3/st4 on NEON); 16-byte aligned memory
@@ -1273,8 +1279,6 @@ VECTORCALL VECMATH_FINLINE bool v_test_segment_box_intersection(vec3f start, vec
 // both can be negative
 // ray intersects box if tmax >= max(ray.tmin, tmin) && tmin <= ray.tmax
 VECTORCALL VECMATH_INLINE  vec4f v_ray_box_intersect_dist(vec3f bmin, vec3f bmax, vec3f ray_origin, vec3f ray_dir, vec3f is_empty_box);
-//approximate distance to box intersection (uses v_rcp_est instead of 1/rayDir). A bit faster, v_rcp_est is good to ~22 bits
-VECTORCALL VECMATH_INLINE  vec4f v_ray_box_intersect_dist_est(vec3f bmin, vec3f bmax, vec3f ray_origin, vec3f ray_dir, vec3f is_empty_box);
 
 // return -1 if no intersection found, or box side index in [0; 5]
 // out_at_min and out_at_max in range [0.0; 1.0] set for closest and furthest intersections
@@ -1474,29 +1478,29 @@ VECTORCALL VECMATH_FINLINE vec4f v_cos_from_sin(vec4f s);
 VECTORCALL VECMATH_FINLINE vec4f v_sin_from_cos_x(vec4f c);
 VECTORCALL VECMATH_FINLINE vec4f v_cos_from_sin_x(vec4f s);
 
-//! compute sine and cosine for all components: for C={xyzw}  s.C = sin(a.C); c.C = cos(a.C);
+//! compute sine and cosine for all components: for C={xyzw}  s.C = sin(a.C); c.C = cos(a.C); max abs error 1.3e-7 for |a| < 1e4
 VECTORCALL VECMATH_FINLINE void v_sincos(vec4f a, vec4f& s, vec4f& c);
 
-//! compute sine and cosine for .x: s.x = sin(a.x); c.x = cos(a.x);
+//! compute sine and cosine for .x: s.x = sin(a.x); c.x = cos(a.x); max abs error 1.3e-7 for |a| < 1e4
 VECTORCALL VECMATH_FINLINE void v_sincos_x(vec4f a, vec4f& s, vec4f& c);
 
 //! compute sine, cosine, tangent or arc for all components
 VECTORCALL VECMATH_FINLINE vec4f v_sin(vec4f a);
 VECTORCALL VECMATH_FINLINE vec4f v_cos(vec4f a);
 VECTORCALL VECMATH_FINLINE vec4f v_tan(vec4f a);
-VECTORCALL VECMATH_FINLINE vec4f v_asin(vec4f a);
-VECTORCALL VECMATH_FINLINE vec4f v_acos(vec4f a);
+VECTORCALL VECMATH_FINLINE vec4f v_asin(vec4f a); // max 0.7 ulp on [-1;1], NaN outside
+VECTORCALL VECMATH_FINLINE vec4f v_acos(vec4f a); // max 0.79 ulp on [-1;1], NaN outside
 VECTORCALL VECMATH_FINLINE vec4f v_atan(vec4f a);
-VECTORCALL VECMATH_FINLINE vec4f v_atan2(vec4f x, vec4f y); // handles +-(0;0) like libc
+VECTORCALL VECMATH_FINLINE vec4f v_atan2(vec4f y, vec4f x); // normal or zero inputs, +-0 as libc; |error| < 3e-7
 
 //! compute sine, cosine, tangent or arc for .x component
 VECTORCALL VECMATH_FINLINE vec4f v_sin_x(vec4f a);
 VECTORCALL VECMATH_FINLINE vec4f v_cos_x(vec4f a);
 VECTORCALL VECMATH_FINLINE vec4f v_tan_x(vec4f a);
 VECTORCALL VECMATH_FINLINE vec4f v_asin_x(vec4f a);
-VECTORCALL VECMATH_FINLINE vec4f v_acos_x(vec4f a);
+VECTORCALL VECMATH_FINLINE vec4f v_acos_x(vec4f a); // in double, max 0.5 ulp: can differ from v_acos
 VECTORCALL VECMATH_FINLINE vec4f v_atan_x(vec4f a);
-VECTORCALL VECMATH_FINLINE vec4f v_atan2_x(vec4f x, vec4f y);
+VECTORCALL VECMATH_FINLINE vec4f v_atan2_x(vec4f y, vec4f x);
 
 //! safe asin/acos by angle clamping to [-1;1]
 VECTORCALL VECMATH_FINLINE vec4f v_safe_asin(vec4f ang);
@@ -1504,14 +1508,12 @@ VECTORCALL VECMATH_FINLINE vec4f v_safe_acos(vec4f ang);
 VECTORCALL VECMATH_FINLINE vec4f v_safe_asin_x(vec4f ang);
 VECTORCALL VECMATH_FINLINE vec4f v_safe_acos_x(vec4f ang);
 
-// compute approximate atan |error| is < 0.00045
-VECTORCALL VECMATH_FINLINE vec4f v_atan_est(vec4f x);  // any x
+VECTORCALL VECMATH_FINLINE vec4f v_atan_est(vec4f x); // any x; |error| < 7e-6
+VECTORCALL VECMATH_FINLINE vec4f v_asin_est(vec4f a); // max 2.4 ulp on [-1;1], NaN outside
+VECTORCALL VECMATH_FINLINE vec4f v_acos_est(vec4f a); // max 1.3 ulp on [-1;1], NaN outside
 
-// compute approximate atan2 |error| is < 0.0004
-// ~40% faster then v_atan2
-// NOTE: does not handle any of the following inputs:
-// (+0, +0), (+0, -0), (-0, +0), (-0, -0)
-VECTORCALL VECMATH_INLINE  vec4f v_atan2_est(vec4f y, vec4f x);
+// |error| < 7e-6 when max(|x|,|y|) is in [1e-33, 1.7e38] or 0, +-0 as libc
+VECTORCALL VECMATH_FINLINE vec4f v_atan2_est(vec4f y, vec4f x);
 
 //exp,log, pow
 VECTORCALL VECMATH_INLINE  vec4f v_exp2_est(vec4f x);
