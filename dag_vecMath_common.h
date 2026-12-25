@@ -2882,7 +2882,7 @@ VECTORCALL VECMATH_FINLINE vec4f v_div_est(vec4f a, vec4f b) {return v_mul(a, v_
 #define EXP_DEF_PART\
    vec4i ipart;\
    vec4f fpart, expipart, expfpart;\
-   x = v_min(x, v_splats( 129.00000f));\
+   x = v_min(x, v_splats( 128.50000f));\
    x = v_max(x, v_splats(-126.99999f));\
    ipart = v_cvt_roundi(v_sub(x, V_C_HALF));\
    fpart = v_sub(x, v_cvt_vec4f(ipart));\
@@ -2917,13 +2917,12 @@ VECTORCALL VECMATH_INLINE  vec4f v_exp2_est_p2(vec4f x)
 
 VECTORCALL VECMATH_INLINE  vec4f v_exp2(vec4f x)
 {
-  vec4i ipart;
-  vec4f fpart, expipart, expfpart;
-  x = v_min(x, v_splats( 129.00000f));
+  vec4f ipart, fpart, expipart, expfpart;
+  x = v_min(x, v_splats( 128.50000f));
   x = v_max(x, v_splats(-126.99999f));
-  ipart = v_cvt_roundi(v_sub(x, V_C_HALF_MINUS_EPS));
-  fpart = v_sub(x, v_cvt_vec4f(ipart));
-  expipart = v_cast_vec4f(v_slli(v_addi(ipart, v_splatsi(127)), 23));
+  ipart = v_floor(x);
+  fpart = v_sub(x, ipart);
+  expipart = v_cast_vec4f(v_slli(v_addi(v_cvti_vec4i(ipart), v_splatsi(127)), 23));
   expfpart = POLY5(fpart, 9.9999994e-1f, 6.9315308e-1f, 2.4015361e-1f, 5.5826318e-2f, 8.9893397e-3f, 1.8775767e-3f);
   return v_sel(v_mul(expipart, expfpart), expipart, v_cmp_eq(fpart, v_zero()));//ensure that exp2(int) = 2^int
 }

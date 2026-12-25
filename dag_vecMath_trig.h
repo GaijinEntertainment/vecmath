@@ -7,9 +7,9 @@
 #include <vecmath/dag_vecMath.h>
 #include <vecmath/dag_vecMath_ieee.h>
 
-#define _MINUS_DP1         -0.78515625f
-#define _MINUS_DP2         -2.4187564849853515625e-4f
-#define _MINUS_DP3         -3.77489497744594108e-8f
+#define _TAN_DP1           0.78515625f
+#define _TAN_DP2           2.4187564849853515625e-4f
+#define _TAN_DP3           3.77489497744594108e-8f
 
 #define _SINCOS_CC0        -0.0013602249f
 #define _SINCOS_CC1         0.0416566950f
@@ -143,9 +143,9 @@ VECTORCALL VECMATH_FINLINE vec4f v_tan(vec4f ang)
   q = v_andi(q, v_splatsi(~1));
   xl = v_cvt_vec4f(q);
 
-  x = v_madd(xl, v_splats(_MINUS_DP1), x);
-  x = v_madd(xl, v_splats(_MINUS_DP2), x);
-  x = v_madd(xl, v_splats(_MINUS_DP3), x);
+  x = vecmath_ieee::nmsub(xl, v_splats(_TAN_DP1), x);
+  x = vecmath_ieee::nmsub(xl, v_splats(_TAN_DP2), x);
+  x = vecmath_ieee::nmsub(xl, v_splats(_TAN_DP3), x);
 
   vec4f x2 = v_mul(x, x);
 
