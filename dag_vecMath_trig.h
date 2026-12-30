@@ -31,6 +31,20 @@
 #define _TAN_P4             1.33387994085e-1f
 #define _TAN_P5             3.33331568548e-1f
 
+#define _TANH_LOG2E         1.4426950216293335f
+#define _TANH_ROUND         12582912.f
+#define _TANH_LN2_HI       -0.693145751953125f
+#define _TANH_LN2_LO       -1.428606765330187e-6f
+#define _TANH_E0            0.9999994039535522f
+#define _TANH_E1            0.4999912679195404f
+#define _TANH_E2            0.16668395698070526f
+#define _TANH_E3            0.04189976677298546f
+#define _TANH_E4            0.008247390389442444f
+#define _TANH_P0            0.021869488536155203f
+#define _TANH_P1           -0.05396825396825397f
+#define _TANH_P2            0.13333333333333333f
+#define _TANH_P3           -0.3333333333333333f
+
 #define _ASIN_P0            4.2163199048e-2f
 #define _ASIN_P1            2.4181311049e-2f
 #define _ASIN_P2            4.5470025998e-2f
@@ -167,6 +181,34 @@ VECTORCALL VECMATH_FINLINE vec4f v_tan(vec4f ang)
   return v_xor(y, signBit);
 }
 
+// (t - 1) / (t + 1) for t = e^(2x), 2^n * (1 + p) with n = round(2x * log2(e)); x is clamped where the
+// quotient rounds to +-1, which keeps 2^n a normal number. The quotient cancels near 0, so |x| < 0.25
+// takes the odd series. n and r take the ieee ops: fast math would cancel _TANH_ROUND
+VECTORCALL VECMATH_FINLINE vec4f v_tanh(vec4f x)
+{
+  namespace op = vecmath_ieee;
+  vec4f ang = v_max(v_min(x, v_splats(9.f)), v_splats(-9.f));
+  ang = v_add(ang, ang);
+  vec4f scaled = op::madd(ang, v_splats(_TANH_LOG2E), v_splats(_TANH_ROUND)); // n in the low mantissa bits
+  vec4f n = op::sub(scaled, v_splats(_TANH_ROUND));
+  vec4f r = op::madd(n, v_splats(_TANH_LN2_LO), op::madd(n, v_splats(_TANH_LN2_HI), ang));
+  vec4f r2 = v_mul(r, r);
+  vec4f p = v_madd(v_madd(v_splats(_TANH_E4), r, v_splats(_TANH_E3)), r2, v_madd(v_splats(_TANH_E2), r, v_splats(_TANH_E1)));
+  p = v_madd(p, r2, v_mul(v_splats(_TANH_E0), r));
+  vec4f pow2 = v_cast_vec4f(v_addi(v_slli(v_cast_vec4i(scaled), 23), v_cast_vec4i(V_C_ONE)));
+  vec4f t = v_madd(p, pow2, pow2);
+  vec4f quotient = v_div(v_sub(t, V_C_ONE), v_add(t, V_C_ONE));
+
+  vec4f x2 = v_mul(x, x);
+  vec4f s = v_madd(v_splats(_TANH_P0), x2, v_splats(_TANH_P1));
+  s = v_madd(s, x2, v_splats(_TANH_P2));
+  s = v_madd(s, x2, v_splats(_TANH_P3));
+  s = v_madd(s, x2, V_C_ONE);
+  vec4f res = v_btsel(quotient, v_mul(x, s), v_cmp_lt(v_abs(x), v_splats(0.25f)));
+  vec4i nanBits = v_cmp_gti(v_andi(v_cast_vec4i(x), v_splatsi(0x7fffffff)), v_splatsi(0x7f800000)); // fast math folds x == x
+  return v_btsel(res, x, v_cast_vec4f(nanBits));
+}
+
 // ax >= 0: asin(ax) below 0.5, else asin(sqrt((1 - ax) / 2))
 VECTORCALL VECMATH_FINLINE vec4f v_asin_est_arg_internal(vec4f ax, vec4f &outer)
 {
@@ -244,8 +286,8 @@ VECTORCALL VECMATH_FINLINE vec4f v_atan2_octant_internal(vec4f atan_t, vec4f red
 VECTORCALL VECMATH_FINLINE vec4f v_atan2(vec4f y, vec4f x)
 {
   vec4f ax = v_abs(x), ay = v_abs(y);
-  vec4f hi = v_max(ax, ay), lo = v_min(ax, ay);
-  vec4f r = v_div(lo, v_max(hi, v_splats(_ATAN2_MIN_HI)));
+  vec4f hi = v_max(v_max(ax, v_splats(_ATAN2_MIN_HI)), ay), lo = v_min(ay, ax);
+  vec4f r = v_div(lo, hi);
   vec4f reduce = v_cmp_gt(r, v_splats(_ATAN_Q1));
   vec4f t = v_sel(r, v_div(v_sub(r, V_C_ONE), v_add(r, V_C_ONE)), reduce);
   vec4f z = v_mul(t, t);
@@ -261,7 +303,7 @@ VECTORCALL VECMATH_FINLINE vec4f v_atan2(vec4f y, vec4f x)
 VECTORCALL VECMATH_FINLINE vec4f v_atan2_est(vec4f y, vec4f x)
 {
   vec4f ax = v_abs(x), ay = v_abs(y);
-  vec4f hi = v_max(v_max(ax, ay), v_splats(_ATAN2_MIN_HI)), lo = v_min(ax, ay);
+  vec4f hi = v_max(v_max(ax, v_splats(_ATAN2_MIN_HI)), ay), lo = v_min(ay, ax);
   vec4f reduce = v_cmp_gt(lo, v_mul(hi, v_splats(_ATAN_Q1)));
   vec4f t = v_div(v_sub(lo, v_and(hi, reduce)), v_add(hi, v_and(lo, reduce)));
   vec4f z = v_mul(t, t);
