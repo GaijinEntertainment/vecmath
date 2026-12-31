@@ -29,7 +29,7 @@ Double precision (`vec4d`, `vd_`) is a separate, rarely used corner; see `vec4d.
 | Form | Contract |
 |---|---|
 | `_x` | only `.x` is defined; `.yzw` can hold anything, even NaN; cheaper than broadcast |
-| `_est` | estimate refined by Newton-Raphson steps; the sequence and count vary by op and ISA, for a similar useful precision. Not an automatic win (`microarch.md`) |
+| `_est` | estimate refined by Newton-Raphson steps; the sequence and count vary by op and ISA, for a similar useful precision. Not an automatic win (`microarch.md`). For a test, the answer can go either way in a band its declaration names (`v_test_triangle_triangle_intersection_est`) |
 | `_unprecise` | raw hardware estimate: fastest, least precise. wasm has no estimate instruction, so there the rcp and rsqrt of both tiers are exact |
 | `_safe` | tolerates zero divisors or page-boundary loads |
 | `_xz` | only `.x` and `.z` are defined; `.y` and `.w` can hold anything (`v_muli_xz`) |

@@ -1394,12 +1394,17 @@ VECTORCALL VECMATH_INLINE bool v_test_triangle_box_intersection(vec3f v0, vec3f 
 // Warning - can work incorrectly on degenerative triangles (can produce nans)
 VECTORCALL VECMATH_INLINE vec3f v_triangle_bounding_sphere_center(vec3f p1, vec3f p2, vec3f p3);
 
-// check is point p inside triangle with vertices t1,t2,t3 in 2D space
+// check is point p inside triangle with vertices t1,t2,t3 in 2D space, either winding
+// a point on an edge is inside; a zero-area triangle holds no point
 VECTORCALL VECMATH_INLINE bool v_is_point_in_triangle_2d(vec4f p, vec4f t1, vec4f t2, vec4f t3);
 
 //! returns triangle vs triangle intersection, touching included
 // Warning - a near-degenerate triangle has no reliable plane, so its result can go either way
 VECTORCALL VECMATH_INLINE bool v_test_triangle_triangle_intersection(vec3f v0, vec3f v1, vec3f v2, vec3f u0, vec3f u1,
+  vec3f u2);
+//! the same test without the rounding bands, so faster; it can give either answer for a near-degenerate triangle,
+//! or for a pair that touches or is coplanar within the float rounding; other pairs give the right answer at any offset and size
+VECTORCALL VECMATH_INLINE bool v_test_triangle_triangle_intersection_est(vec3f v0, vec3f v1, vec3f v2, vec3f u0, vec3f u1,
   vec3f u2);
 
 //

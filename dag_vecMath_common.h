@@ -3784,8 +3784,8 @@ VECTORCALL VECMATH_INLINE bool v_is_point_in_triangle_2d(vec4f p, vec4f t1, vec4
   vec3f c = v_sub(v_mul(b, t123y), v_mul(a, t123x));
   vec3f d = v_sub(v_mul(a, v_splat_x(p)), v_mul(b, v_splat_y(p)));
   vec3f e = v_add(c, d);
-  int signMask = v_signmask(e) & (1 | 2 | 4);
-  return signMask == 0 || signMask == (1 | 2 | 4);
+  vec3f inPos = v_cmp_ge(e, v_zero()), inNeg = v_cmp_le(e, v_zero());
+  return (v_check_xyz_all_true(inPos) || v_check_xyz_all_true(inNeg)) && !v_check_xyz_all_true(v_and(inPos, inNeg));
 }
 
 // Triangle/triangle overlap, Tomas Moller 1997 (A Fast Triangle-Triangle Intersection Test):
@@ -3858,63 +3858,93 @@ VECTORCALL VECMATH_FINLINE bool v_tri_tri_coplanar(vec3f normal, vec3f v0, vec3f
   return false;
 }
 
-VECTORCALL VECMATH_FINLINE void v_tri_tri_intervals(vec3f vp, vec3f dv012, vec3f dv0dv1, vec3f dv0dv2, vec3f &bca, vec3f &x0x1)
+// The vertex alone on its side of the plane is the apex. Gives (b, c, a0, a1) and (x0, x1) with the ends at a0 + b / x0
+// and a1 + c / x1, where a is the other vertex when it is nearer the plane than the apex, so a vertex on the plane is exact.
+VECTORCALL VECMATH_FINLINE void v_tri_tri_intervals(vec3f vp, vec3f d, vec4f &bca, vec4f &x0x1)
 {
-  // dv2 < 0.0f || dv2 > 0.0f
-  vec3f bca_4 = v_perm_xycd(v_mul(v_sub(vp, v_splat_z(vp)), v_splat_z(dv012)), v_splat_z(vp));
-  vec4f x0x1_4 = v_sub(v_splat_z(dv012), dv012);
-  vec4f cmp4 = v_cmp_neq(v_splat_z(dv012), v_zero());
-  bca = v_sel(bca, bca_4, cmp4);
-  x0x1 = v_sel(x0x1, x0x1_4, cmp4);
-
-  // dv1 < 0.0f || dv1 > 0.0f
-  vec3f bca_3 = v_perm_xycd(v_mul(v_sub(v_perm_xzxz(vp), v_splat_y(vp)), v_splat_y(dv012)), v_splat_y(vp));
-  vec4f x0x1_3 = v_sub(v_splat_y(dv012), v_perm_xzxz(dv012));
-  vec4f cmp3 = v_cmp_neq(v_splat_y(dv012), v_zero());
-  bca = v_sel(bca, bca_3, cmp3);
-  x0x1 = v_sel(x0x1, x0x1_3, cmp3);
-
-  /* here we know that d0d1<=0.0 or that dv0!=0.0 */
-  vec3f bca_2 = v_perm_xycd(v_mul(v_sub(v_perm_yzxw(vp), v_splat_x(vp)), v_splat_x(dv012)), v_splat_x(vp));
-  vec4f x0x1_2 = v_sub(v_splat_x(dv012), v_perm_yzxw(dv012));
-  vec4f cmp2 = v_or(v_cmp_gt(v_mul(v_splat_y(dv012), v_splat_z(dv012)), v_zero()), v_cmp_neq(v_splat_x(dv012), v_zero()));
-  bca = v_sel(bca, bca_2, cmp2);
-  x0x1 = v_sel(x0x1, x0x1_2, cmp2);
-
-  /* here we know that d0d1<=0.0 */
-  vec3f bca_1 = v_perm_xycd(v_mul(v_sub(v_perm_xzxz(vp), v_splat_y(vp)), v_splat_y(dv012)), v_splat_y(vp));
-  vec4f x0x1_1 = v_sub(v_splat_y(dv012), v_perm_xzxz(dv012));
-  vec4f cmp1 = v_cmp_gt(v_splat_x(dv0dv2), v_zero());
-  bca = v_sel(bca, bca_1, cmp1);
-  x0x1 = v_sel(x0x1, x0x1_1, cmp1);
-
-  /* here we know that dv0dv2<=0.0 */
-  /* that is dv0, dv1 are on the same side, dv2 on the other or on the plane */
-  vec3f bca_0 = v_perm_xycd(v_mul(v_sub(vp, v_splat_z(vp)), v_splat_z(dv012)), v_splat_z(vp));
-  vec4f x0x1_0 = v_sub(v_splat_z(dv012), dv012);
-  vec4f cmp0 = v_cmp_gt(v_splat_x(dv0dv1), v_zero());
-  bca = v_sel(bca, bca_0, cmp0);
-  x0x1 = v_sel(x0x1, x0x1_0, cmp0);
+  vec4f zero = v_zero();
+  vec4f apex1 = v_cmp_neq(v_splat_y(d), zero);
+  vec4f apex0 = v_or(v_cmp_gt(v_mul(v_splat_y(d), v_splat_z(d)), zero), v_cmp_neq(v_splat_x(d), zero));
+  vec4f d0dPos = v_cmp_gt(v_mul(v_splat_x(d), d), zero);
+  vec4f toApex1 = v_splat_z(d0dPos), toApex2 = v_splat_y(d0dPos);
+  vec4f vp1 = v_perm_zxyw(vp), d1 = v_perm_zxyw(d);
+  vec4f pv = v_sel(v_sel(v_sel(v_sel(vp, vp1, apex1), v_perm_yzxw(vp), apex0), vp1, toApex1), vp, toApex2);
+  vec4f pd = v_sel(v_sel(v_sel(v_sel(d, d1, apex1), v_perm_yzxw(d), apex0), d1, toApex1), d, toApex2);
+  vec4f apexD = v_splat_z(pd), apexV = v_splat_z(pv);
+  vec4f nearEnd = v_cmp_lt(v_abs(pd), v_abs(apexD));
+  x0x1 = v_sub(apexD, pd);
+  bca = v_perm_xyab(v_mul(v_sub(pv, apexV), v_sel(apexD, pd, nearEnd)), v_sel(apexV, pv, nearEnd));
 }
 
-// a power of two near 1/sqrt(a), so a multiply by it is exact
+// powers of two near a^-1/2 and a^-3/4, so a multiply by them is exact
 VECTORCALL VECMATH_FINLINE vec4f v_tri_tri_pow2_rsqrt(vec4f a)
 {
   vec4i bits = v_subi(v_splatsi(0x5f800000), v_srli(v_cast_vec4i(v_max(a, v_splats(1e-30f))), 1));
   return v_cast_vec4f(v_andi(bits, v_splatsi(0x7f800000)));
 }
-
-// d is a plane distance times |n|: zero it within 1e-6 or within its rounding, which grows with
-// |e1| |e2| of the cross product (not |n|, for a thin triangle) and with the vertex magnitude |p|
-VECTORCALL VECMATH_FINLINE vec3f v_tri_tri_snap_distances(vec3f d, vec4f nLenSq, vec4f edgesSq, vec3f pLenSq)
+VECTORCALL VECMATH_FINLINE vec4f v_tri_tri_pow2_rpow3_4(vec4f a)
 {
-  vec3f band = v_madd(nLenSq, v_splats(1e-12f), v_mul(v_mul(edgesSq, v_splats(2.3e-13f)), pLenSq));
-  return v_and(d, v_cmp_ge(v_mul(d, d), band));
+  vec4i ai = v_cast_vec4i(v_max(a, v_splats(1e-30f)));
+  vec4i bits = v_subi(v_splatsi(0x6f200000), v_addi(v_srli(ai, 1), v_srli(ai, 2)));
+  return v_cast_vec4f(v_andi(bits, v_splatsi(0x7f800000)));
 }
 
-VECTORCALL VECMATH_INLINE bool v_test_triangle_triangle_intersection(vec3f v0, vec3f v1, vec3f v2, vec3f u0, vec3f u1, vec3f u2)
+// d is a plane distance times |n|; a vertex within its rounding, which grows with |e1| |e2| (not |n|) and |p|, is on the plane.
+// On each axis an input error of an edge or of p moves d by it times that axis of n, e2 x p and p x e1.
+// A triangle all in that band is coplanar. Returns 1 coplanar, -1 apart, else 0.
+VECTORCALL VECMATH_FINLINE int v_tri_tri_plane_side(vec3f &d, vec3f n, vec4f nLenSq, vec3f pLenSq, vec4f inputErrSq, vec3f origin,
+  vec3f e1, vec3f e2, vec3f px, vec3f py, vec3f pz)
+{
+  vec4f errScale = v_splats(0x1p-23f); // twice half an ulp: an edge or p takes the errors of two vertices
+  vec4f e1Sq = v_length3_sq(e1), e2Sq = v_length3_sq(e2);
+  vec3f ds = d;
+  vec4f rounding = v_mul(v_mul(e1Sq, e2Sq), v_splats(2.3e-13f));
+  if (v_extract_x(nLenSq) < 1e-8f) // below 1 cm, else d^2 and its band flush under FTZ
+  {
+    vec4f s = v_tri_tri_pow2_rsqrt(nLenSq);
+    ds = v_mul(d, s);
+    rounding = v_mul(v_mul(v_mul(e1Sq, s), v_mul(e2Sq, s)), v_splats(2.3e-13f));
+    inputErrSq = v_mul(inputErrSq, v_mul(s, s));
+    errScale = v_mul(errScale, s);
+  }
+  vec3f dSq = v_mul(ds, ds);
+  vec3f offPlane = v_cmp_ge(dSq, v_mul(rounding, pLenSq));
+  d = v_and(d, offPlane);
+  ds = v_and(ds, offPlane);
+  dSq = v_and(dSq, offPlane);
+  bool apart = v_test_vec_x_gt_0(v_mul_x(ds, v_splat_y(ds))) && v_test_vec_x_gt_0(v_mul_x(ds, v_splat_z(ds)));
+  vec4f eSq = v_add(e1Sq, e2Sq);
+  // capped by the band with the error of |v0| on each axis, which needs no cross products and skips them for most pairs
+  if ((v_truemask(v_cmp_le(dSq, v_mul(inputErrSq, v_madd(v_add(eSq, eSq), pLenSq, nLenSq)))) & 7) != 7)
+    return apart ? -1 : 0;
+  vec3f e1x = v_splat_x(e1), e1y = v_splat_y(e1), e1z = v_splat_z(e1), e2x = v_splat_x(e2), e2y = v_splat_y(e2), e2z = v_splat_z(e2);
+  vec3f triMax = v_max(v_abs(origin), v_max(v_abs(v_add(origin, e1)), v_abs(v_add(origin, e2))));
+  n = v_abs(n);
+  vec3f errX = v_mul(v_max(v_splat_x(triMax), v_abs(v_add(v_splat_x(origin), px))), errScale);
+  vec3f errY = v_mul(v_max(v_splat_y(triMax), v_abs(v_add(v_splat_y(origin), py))), errScale);
+  vec3f errZ = v_mul(v_max(v_splat_z(triMax), v_abs(v_add(v_splat_z(origin), pz))), errScale);
+  vec3f bandX = v_add(v_abs(v_msub(e2y, pz, v_mul(e2z, py))), v_add(v_abs(v_msub(py, e1z, v_mul(pz, e1y))), v_splat_x(n)));
+  vec3f bandY = v_add(v_abs(v_msub(e2z, px, v_mul(e2x, pz))), v_add(v_abs(v_msub(pz, e1x, v_mul(px, e1z))), v_splat_y(n)));
+  vec3f bandZ = v_add(v_abs(v_msub(e2x, py, v_mul(e2y, px))), v_add(v_abs(v_msub(px, e1y, v_mul(py, e1x))), v_splat_z(n)));
+  vec3f band = v_madd(bandX, errX, v_madd(bandY, errY, v_mul(bandZ, errZ)));
+  if ((v_truemask(v_cmp_le(dSq, v_mul(band, band))) & 7) == 7)
+    return 1;
+  return apart ? -1 : 0;
+}
+
+// no products: tiny distances flush under FTZ
+VECTORCALL VECMATH_FINLINE int v_tri_tri_plane_side_est(vec3f d)
+{
+  if (v_check_xyz_all_true(v_cmp_gt(v_xor(d, v_and(v_splat_x(d), v_msbit())), v_zero())))
+    return -1;
+  return v_check_xyz_all_true(v_cmp_eq(d, v_zero())) ? 1 : 0;
+}
+
+template <bool bands>
+VECTORCALL VECMATH_INLINE bool v_tri_tri_intersection(vec3f v0, vec3f v1, vec3f v2, vec3f u0, vec3f u1, vec3f u2)
 {
   // v0 frame keeps rounding independent of position
+  vec3f origin = v0;
   vec4f originRow = v0; // its w lane in the SoA sums below is |v0|^2
   u0 = v_sub(u0, v0);
   u1 = v_sub(u1, v0);
@@ -3936,14 +3966,13 @@ VECTORCALL VECMATH_INLINE bool v_test_triangle_triangle_intersection(vec3f v0, v
     v_mul(upmat.col1, v_splat_y(n1)));
 
   /* coplanarity robustness check */
-  vec4f n1LenSq = v_length3_sq(n1), v12 = v_dot3(v1, v2); // |v1|^2 |v2|^2 = |n1|^2 + (v1.v2)^2
+  vec4f n1LenSq = v_length3_sq(n1);
   vec3f uLenSq = v_madd(upmat.col0, upmat.col0, v_madd(upmat.col1, upmat.col1, v_mul(upmat.col2, upmat.col2)));
-  vec4f originSq = v_splat_w(uLenSq);
-  du012 = v_tri_tri_snap_distances(du012, n1LenSq, v_madd(v12, v12, n1LenSq), v_add(uLenSq, originSq));
-  vec4f du0du1 = v_mul_x(du012, v_splat_y(du012));
-  vec4f du0du2 = v_mul_x(du012, v_splat_z(du012));
-  if (v_test_vec_x_gt_0(du0du1) && v_test_vec_x_gt_0(du0du2)) /* same sign on all of them + not equal 0 ? */
-    return false;                                             /* no intersection occurs */
+  vec4f inputErrSq = v_mul(v_splat_w(uLenSq), v_splats(3.55e-15f)); // (2^-24 |v0|)^2
+  int uSide = bands ? v_tri_tri_plane_side(du012, n1, n1LenSq, uLenSq, inputErrSq, origin, v1, v2, upmat.col0, upmat.col1, upmat.col2)
+                    : v_tri_tri_plane_side_est(du012);
+  if (uSide < 0)
+    return false;
 
   /* compute plane of triangle (U0,U1,U2) */
   vec3f e1 = v_sub(u1, u0), e2 = v_sub(u2, u0);
@@ -3958,17 +3987,32 @@ VECTORCALL VECMATH_INLINE bool v_test_triangle_triangle_intersection(vec3f v0, v
   dv012 = v_sub(dv012, v_splat_w(dv012));
 
   vec3f vLenSq = v_madd(vpmat.col0, vpmat.col0, v_madd(vpmat.col1, vpmat.col1, v_mul(vpmat.col2, vpmat.col2)));
-  vec4f n2LenSq = v_length3_sq(n2), e12 = v_dot3(e1, e2);
-  dv012 = v_tri_tri_snap_distances(dv012, n2LenSq, v_madd(e12, e12, n2LenSq), v_add(vLenSq, v_add(v_splat_w(vLenSq), originSq)));
+  vec4f n2LenSq = v_length3_sq(n2);
+  vec3f vOffsetSq = v_add(vLenSq, v_splat_w(vLenSq));
+  int vSide = bands ? v_tri_tri_plane_side(dv012, n2, n2LenSq, vOffsetSq, inputErrSq, v_add(origin, u0), e1, e2,
+                        v_sub(vpmat.col0, v_splat_w(vpmat.col0)), v_sub(vpmat.col1, v_splat_w(vpmat.col1)),
+                        v_sub(vpmat.col2, v_splat_w(vpmat.col2)))
+                    : v_tri_tri_plane_side_est(dv012);
+  if (vSide < 0)
+    return false;
+  if (uSide | vSide)
+  {
+    // a contact is within the input rounding on each axis, but a sliver plane lost in rounding can join far triangles
+    vec3f vMin = v_min(v_min(v0, v1), v2), vMax = v_max(v_max(v0, v1), v2);
+    vec3f uMin = v_min(v_min(u0, u1), u2), uMax = v_max(v_max(u0, u1), u2);
+    vec3f ext = v_max(v_abs(v_min(vMin, uMin)), v_abs(v_max(vMax, uMax))); // the own band grows with all axes
+    vec3f tol = v_mul(v_add(v_add(v_abs(origin), ext), v_hmax3(ext)), v_splats(0x1p-21f));
+    if (!v_check_xyz_all_true(v_and(v_cmp_le(vMin, v_add(uMax, tol)), v_cmp_le(uMin, v_add(vMax, tol)))))
+      return false;
+    // a contact shows in each projection but that of a zero normal; one alone can fold a sliver that stands in the other plane
+    bool flat1 = v_extract_x(n1LenSq) == 0, flat2 = v_extract_x(n2LenSq) == 0;
+    return ((flat1 && !flat2) || v_tri_tri_coplanar(n1, v0, v1, v2, u0, u1, u2)) &&
+           ((flat2 && !flat1) || v_tri_tri_coplanar(n2, v0, v1, v2, u0, u1, u2));
+  }
 
-  vec4f dv0dv1 = v_mul_x(dv012, v_splat_y(dv012));
-  vec4f dv0dv2 = v_mul_x(dv012, v_splat_z(dv012));
-  if (v_test_vec_x_gt_0(dv0dv1) && v_test_vec_x_gt_0(dv0dv2)) /* same sign on all of them + not equal 0 ? */
-    return false;                                             /* no intersection occurs */
-
-  // near metres, else the interval products of a small pair flush to zero under FTZ
-  du012 = v_mul(du012, v_tri_tri_pow2_rsqrt(n1LenSq));
-  dv012 = v_mul(dv012, v_tri_tri_pow2_rsqrt(n2LenSq));
+  // to distances over the triangle size, else the interval products of a small pair flush under FTZ
+  du012 = v_mul(du012, v_tri_tri_pow2_rpow3_4(n1LenSq));
+  dv012 = v_mul(dv012, v_tri_tri_pow2_rpow3_4(n2LenSq));
 
   /* compute direction of intersection line */
   vec3f dd = v_abs(v_cross3(n1, n2));
@@ -3985,43 +4029,30 @@ VECTORCALL VECMATH_INLINE bool v_test_triangle_triangle_intersection(vec3f v0, v
   vec3f vp = v_or(v_and(vpmat.col0, maskX), v_or(v_and(vpmat.col1, maskY), v_and(vpmat.col2, maskZ)));
   vec3f up = v_or(v_and(upmat.col0, maskX), v_or(v_and(upmat.col1, maskY), v_and(upmat.col2, maskZ)));
 
-  vec3f allBitsSet = v_cmp_eq(v_zero(), v_zero());
-
-  /* compute interval for triangle 1 */
-  vec3f bca = allBitsSet;
-  vec3f x0x1 = allBitsSet;
-  v_tri_tri_intervals(vp, dv012, dv0dv1, dv0dv2, bca, x0x1);
-  if (v_check_xyzw_all_true(v_cmp_eqi(v_and(bca, x0x1), allBitsSet)))
-  {
-    /* triangles are coplanar */
-    return v_tri_tri_coplanar(n1, v0, v1, v2, u0, u1, u2);
-  }
-
-  /* compute interval for triangle 2 */
-  vec3f efd = allBitsSet;
-  vec3f y0y1 = allBitsSet;
-  v_tri_tri_intervals(up, du012, du0du1, du0du2, efd, y0y1);
-  if (v_check_xyzw_all_true(v_cmp_eqi(v_and(efd, y0y1), allBitsSet)))
-  {
-    /* triangles are coplanar */
-    return v_tri_tri_coplanar(n1, v0, v1, v2, u0, u1, u2);
-  }
-
-  // .xy calculations
+  vec4f bca, x0x1, efd, y0y1;
+  v_tri_tri_intervals(vp, dv012, bca, x0x1);
+  v_tri_tri_intervals(up, du012, efd, y0y1);
   vec4f xx = v_mul(x0x1, v_perm_yxxc(x0x1, x0x1));
   vec4f yy = v_mul(y0y1, v_perm_yxxc(y0y1, y0y1));
   vec4f xxyy = v_mul(xx, yy);
-
-  vec4f tmp1 = v_mul(v_splat_z(bca), xxyy);
-  vec4f tmp2 = v_mul(v_splat_z(efd), xxyy);
-  // .xyzw
-  vec4f isect = v_madd(v_perm_xyab(bca, efd),
-    v_mul(v_perm_xyab(v_perm_yxxc(x0x1, x0x1), xx), v_perm_xyab(yy, v_perm_yxxc(y0y1, y0y1))), v_perm_xyab(tmp1, tmp2));
+  vec4f isect =
+    v_madd(v_perm_xyab(bca, efd), v_mul(v_perm_xyab(v_perm_yxxc(x0x1, x0x1), xx), v_perm_xyab(yy, v_perm_yxxc(y0y1, y0y1))),
+      v_mul(v_perm_zwcd(bca, efd), v_perm_xyxy(xxyy)));
 
   vec4f isect2010 = v_min(v_perm_zxyw(isect), v_rot_1(v_perm_ywyw(isect)));
   vec4f isect1121 = v_max(v_perm_xzxz(isect), v_perm_ywyw(isect));
   vec4f ret = v_cmp_ge(isect1121, isect2010);
   return v_extract_xi(v_cast_vec4i(ret)) & v_extract_yi(v_cast_vec4i(ret));
+}
+
+VECTORCALL VECMATH_INLINE bool v_test_triangle_triangle_intersection(vec3f v0, vec3f v1, vec3f v2, vec3f u0, vec3f u1, vec3f u2)
+{
+  return v_tri_tri_intersection<true>(v0, v1, v2, u0, u1, u2);
+}
+
+VECTORCALL VECMATH_INLINE bool v_test_triangle_triangle_intersection_est(vec3f v0, vec3f v1, vec3f v2, vec3f u0, vec3f u1, vec3f u2)
+{
+  return v_tri_tri_intersection<false>(v0, v1, v2, u0, u1, u2);
 }
 
 
